@@ -116,11 +116,27 @@ See README "Project layout". 98 files, ≈ 10 400 lines of C++.
 * **None of this session's code has been compiled.** The first build (local or
   CI) is the verification step; expect possible small compile fixes.
 
+## Session 6 — approved: Windows x64 build (GitHub Actions, MSVC / VS 2022)
+
+* First MSVC compile of the whole code base, v0.2.0 included: **builds
+  without errors** (VST3 + Standalone + tests).
+* Unit tests: the first run failed 2 of 27 (new switching tests). Real
+  finding: after a structural switch the fade-in could finish before the
+  restarted path's audio arrived (its latency), so the restart was audible.
+  Fixed: hold silence for the new path latency, then fade in (routing,
+  multiband, spectral). Second run: **all unit tests pass**.
+* **pluginval strictness 8: SUCCESS** — scan, open cold/warm, info, programs,
+  editor, editor while processing, audio processing, non-releasing
+  processing, state, state restoration, automation, editor automation,
+  automatable parameters.
+* Windows plugin uploaded as the workflow artifact `FRAKTOR-Windows`.
+* CI fix: pluginval is extracted with 7-Zip on Windows.
+
 ## Known limitations / open issues (honest list)
 
-1. **v0.2.0 changes are not compiled.** v0.1.0 was built and host-tested on
-   Linux only; macOS / Windows builds, pluginval and DAW tests are pending
-   (the manual CI workflow covers build, tests, pluginval and auval).
+1. **Built and validated on Windows (CI, pluginval 8) and Linux (v0.1.0).**
+   macOS build / auval and DAW tests are pending (the manual CI workflow
+   covers the macOS build, tests, pluginval and auval).
 2. **Presets not auditioned.** Values are designed from the DSP, not by ear.
 3. Structural switches (routing, multiband, FFT size) are click-free by a
    short 8 ms dip — audible as a tiny gap if changed on every beat.
