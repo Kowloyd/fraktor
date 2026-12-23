@@ -7,6 +7,11 @@ name: FRAKTOR build
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: "Which platform to build"
+        type: choice
+        options: [all, windows, macos, linux]
+        default: all
       run_pluginval:
         description: "Validate the VST3 with pluginval (and the AU with auval on macOS)"
         type: boolean
@@ -16,25 +21,30 @@ permissions:
   contents: read
 
 jobs:
+  setup:
+    name: Select platforms
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          all='[{"key":"macos","name":"macOS (universal arm64 + x86_64)","os":"macos-14","generator":"Xcode","pluginval":"pluginval_macOS.zip"},
+                {"key":"windows","name":"Windows x64","os":"windows-2022","generator":"Visual Studio 17 2022","pluginval":"pluginval_Windows.zip"},
+                {"key":"linux","name":"Linux x64","os":"ubuntu-24.04","generator":"Ninja","pluginval":"pluginval_Linux.zip"}]'
+          if [ "$PLATFORM" = "all" ]; then sel=$(echo "$all" | jq -c '.'); else sel=$(echo "$all" | jq -c --arg k "$PLATFORM" '[.[] | select(.key == $k)]'); fi
+          echo "matrix={\"include\":$sel}" >> "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.name }}
+    needs: setup
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: macOS (universal arm64 + x86_64)
-            os: macos-14
-            generator: Xcode
-            pluginval: pluginval_macOS.zip
-          - name: Windows x64
-            os: windows-2022
-            generator: "Visual Studio 17 2022"
-            pluginval: pluginval_Windows.zip
-          - name: Linux x64
-            os: ubuntu-24.04
-            generator: Ninja
-            pluginval: pluginval_Linux.zip
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@v4
