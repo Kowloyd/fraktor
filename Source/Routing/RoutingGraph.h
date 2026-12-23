@@ -56,6 +56,7 @@ public:
 private:
     void runEngine(int engine, StereoView v, const ParamSnapshot& p, const ProcessContext& ctx, const ModuleIO& extra) noexcept;
     int  engineLatency(int engine) const noexcept;
+    int  latencyOf(const RouteTopology& t, std::array<int, 3>* paths) const noexcept;
 
     EngineNode<ClassicEngine> classicNode;
     EngineNode<TubeEngine>    tubeNode;
@@ -72,6 +73,7 @@ private:
     RouteTopology pending;              // requested topology (applied at the dip)
     bool  switching = false, hasTopology = false;
     float switchGain = 1.f, switchStep = 1.f / 384.f;
+    int   holdSamples = 0;              // silence after a switch until the new path latency has passed
 };
 
 } // namespace fraktor

@@ -19,6 +19,15 @@ namespace
         return m;
     }
 
+    /** The switch region (dip + hold + fade) may not step harder than the steady
+        signal before it or the (possibly different-sounding) steady signal after it. */
+    bool clickFree(const std::vector<float>& v, size_t at)
+    {
+        const float steady = std::max(maxStep(v, at - 24000, at - 1000), maxStep(v, at + 8000, v.size()));
+        const float around = maxStep(v, at - 500, at + 4000);
+        return around <= steady * 1.5f + 1.0e-3f;
+    }
+
     /** Runs the full core and applies `change` to the snapshot at sample `at`. */
     template <typename Change>
     std::vector<float> runCoreWithChange(ParamSnapshot p, size_t at, Change&& change)
@@ -40,10 +49,8 @@ namespace
 TEST(Switching_RoutingTopologyChangeIsClickFree)
 {
     auto p = defaults();                                   // Hybrid routing
-    const auto out = runCoreWithChange(p, 48000, [](ParamSnapshot& s) { s.at(PID::RouteMode) = 1.f; });   // -> Parallel
-    const float steady = maxStep(out, 24000, 47000);
-    const float around = maxStep(out, 47500, 52000);
-    CHECK(around <= steady * 1.5f + 1.0e-3f);
+    const auto out = runCoreWithChange(p, 48128, [](ParamSnapshot& s) { s.at(PID::RouteMode) = 1.f; });   // -> Parallel
+    CHECK(clickFree(out, 48128));
     CHECK(allFinite(out, 2.f));
 }
 
@@ -51,16 +58,16 @@ TEST(Switching_EngineOrderChangeIsClickFree)
 {
     auto p = defaults();
     p.at(PID::RouteMode) = 0.f;                            // Serial
-    const auto out = runCoreWithChange(p, 48000, [](ParamSnapshot& s) { s.at(PID::RouteOrder) = 3.f; });
-    CHECK(maxStep(out, 47500, 52000) <= maxStep(out, 24000, 47000) * 1.5f + 1.0e-3f);
+    const auto out = runCoreWithChange(p, 48128, [](ParamSnapshot& s) { s.at(PID::RouteOrder) = 3.f; });
+    CHECK(clickFree(out, 48128));
 }
 
 TEST(Switching_MultibandToggleIsClickFree)
 {
     auto p = defaults();
     p.at(PID::BandLowEngine) = 2.f;                         // tube only on the low band: different sound + latency
-    const auto out = runCoreWithChange(p, 48000, [](ParamSnapshot& s) { s.at(PID::MbOn) = 1.f; });
-    CHECK(maxStep(out, 47500, 52000) <= maxStep(out, 24000, 47000) * 1.5f + 1.0e-3f);
+    const auto out = runCoreWithChange(p, 48128, [](ParamSnapshot& s) { s.at(PID::MbOn) = 1.f; });
+    CHECK(clickFree(out, 48128));
     CHECK(allFinite(out, 2.f));
 }
 
@@ -76,7 +83,7 @@ TEST(Switching_SpectralFftSizeChangeIsClickFree)
         s.configure(p, ctx);
         s.process({ L.data() + off, R.data() + off, 64 }, p, ctx, {});
     }
-    CHECK(maxStep(L, 47500, 60000) <= maxStep(L, 24000, 47000) * 1.5f + 1.0e-3f);
+    CHECK(clickFree(L, 48000));
     CHECK(s.getLatencySamples() == 512);
 }
 

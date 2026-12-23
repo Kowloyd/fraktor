@@ -241,11 +241,14 @@ void SpectralDestruction::process(StereoView io, const ParamSnapshot& p, const P
             hopPos = 0;
         }
         // click-free FFT size change: fade out, switch at silence, fade in
+        // (the new size delivers audio only after its latency: stay silent until then,
+        //  otherwise the restarted signal would appear abruptly under the fade-in)
         if (wantedOrder != order)
         {
             fadeGain -= fadeStep;
-            if (fadeGain <= 0.f) { fadeGain = 0.f; setOrder(wantedOrder); }
+            if (fadeGain <= 0.f) { fadeGain = 0.f; setOrder(wantedOrder); holdSamples = size; }
         }
+        else if (holdSamples > 0) { --holdSamples; fadeGain = 0.f; }
         else if (fadeGain < 1.f) fadeGain = std::min(1.f, fadeGain + fadeStep);
     }
 }

@@ -49,6 +49,7 @@ private:
     void applyDip(StereoView io) noexcept;
     bool  bandsActive = false, bandsTarget = false, switching = false;
     float dipGain = 1.f, dipStep = 1.f / 384.f;
+    int   holdSamples = 0;              // silence after a switch until the new path latency has passed
 };
 
 } // namespace fraktor

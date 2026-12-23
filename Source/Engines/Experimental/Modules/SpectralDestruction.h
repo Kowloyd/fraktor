@@ -55,6 +55,7 @@ private:
     int wantedOrder = 11;
     bool started = false;               // false until the first processed sample after a reset
     float fadeGain = 1.f, fadeStep = 1.f / 384.f;
+    int holdSamples = 0;                // silence kept after a size change until the new latency has passed
     std::vector<float> window;
     std::vector<std::complex<float>> spectrum;
     std::vector<float> mag, bin, outMag, outBin, phaseIn, prefix;

@@ -157,6 +157,7 @@ void MultibandProcessor::applyDip(StereoView io) noexcept
     for (int i = 0; i < io.n; ++i)
     {
         if (switching) { dipGain -= dipStep; if (dipGain <= 0.f) { dipGain = 0.f; reachedZero = true; } }
+        else if (holdSamples > 0) { --holdSamples; dipGain = 0.f; }
         else dipGain = std::min(1.f, dipGain + dipStep);
         io.l[i] *= dipGain; io.r[i] *= dipGain;
     }
@@ -174,6 +175,8 @@ void MultibandProcessor::applyDip(StereoView io) noexcept
         for (auto& a : bandDry) for (auto& d : a) d.reset();
     }
     else full.reset();
+    // the freshly started path delivers audio after its latency: stay silent until then
+    holdSamples = (bandsActive ? bandsLatency : fullLatency) + 32;
 }
 
 } // namespace fraktor

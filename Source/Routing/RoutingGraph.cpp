@@ -87,20 +87,23 @@ int RoutingGraph::configure(const ParamSnapshot& p, const ProcessContext& ctx, E
         case EngineSelect::Classic:      latency = engineLatency(0); break;
         case EngineSelect::Tube:         latency = engineLatency(1); break;
         case EngineSelect::Experimental: latency = engineLatency(2); break;
-        case EngineSelect::FullChain:
-        {
-            latency = 0;
-            for (int s = 0; s < 3; ++s)
-            {
-                const int src = topo.sourceOfSlot[static_cast<size_t>(s)];
-                pathLatency[static_cast<size_t>(s)] = (src < 0 ? 0 : pathLatency[static_cast<size_t>(src)])
-                                                    + engineLatency(topo.engineOfSlot[static_cast<size_t>(s)]);
-                if (topo.terminal[static_cast<size_t>(s)]) latency = std::max(latency, pathLatency[static_cast<size_t>(s)]);
-            }
-            break;
-        }
+        case EngineSelect::FullChain:    latency = latencyOf(topo, &pathLatency); break;
     }
     return latency;
+}
+
+int RoutingGraph::latencyOf(const RouteTopology& t, std::array<int, 3>* paths) const noexcept
+{
+    std::array<int, 3> pl {};
+    int lat = 0;
+    for (int s = 0; s < 3; ++s)
+    {
+        const int src = t.sourceOfSlot[static_cast<size_t>(s)];
+        pl[static_cast<size_t>(s)] = (src < 0 ? 0 : pl[static_cast<size_t>(src)]) + engineLatency(t.engineOfSlot[static_cast<size_t>(s)]);
+        if (t.terminal[static_cast<size_t>(s)]) lat = std::max(lat, pl[static_cast<size_t>(s)]);
+    }
+    if (paths != nullptr) *paths = pl;
+    return lat;
 }
 
 void RoutingGraph::runEngine(int e, StereoView v, const ParamSnapshot& p, const ProcessContext& ctx, const ModuleIO& extra) noexcept
@@ -181,6 +184,7 @@ void RoutingGraph::process(StereoView io, const ParamSnapshot& p, const ProcessC
         for (int i = 0; i < n; ++i)
         {
             if (switching) { switchGain -= switchStep; if (switchGain <= 0.f) { switchGain = 0.f; reachedZero = true; } }
+            else if (holdSamples > 0) { --holdSamples; switchGain = 0.f; }
             else switchGain = std::min(1.f, switchGain + switchStep);
             io.l[i] *= switchGain; io.r[i] *= switchGain;
         }
@@ -189,6 +193,9 @@ void RoutingGraph::process(StereoView io, const ParamSnapshot& p, const ProcessC
             topo = pending;              // latency is recomputed by the next configure()
             switching = false;
             for (auto& a : align) for (auto& d : a) d.reset();
+            // the new path delivers its (abruptly re-routed) signal after its latency:
+            // stay silent until then so the fade-in starts on settled audio
+            holdSamples = latencyOf(topo, nullptr) + 32;
         }
     }
 }
