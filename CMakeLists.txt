@@ -22,7 +22,7 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
 endif()
 
-project(FRAKTOR VERSION 0.1.0 LANGUAGES C CXX)
+project(FRAKTOR VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -172,7 +172,8 @@ if(FRAKTOR_BUILD_TESTS)
         tests/TestCore.cpp
         tests/TestEngines.cpp
         tests/TestModules.cpp
-        tests/TestMotion.cpp)
+        tests/TestMotion.cpp
+        tests/TestSwitching.cpp)
     target_link_libraries(FraktorTests PRIVATE FraktorDSP)
     add_test(NAME FraktorTests COMMAND FraktorTests)
 endif()

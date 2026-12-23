@@ -30,7 +30,10 @@ void SpectralDestruction::prepare(double sampleRate, int)
         for (auto* v : { &c.lastPhase, &c.sumPhase, &c.smearMag, &c.frozenMag, &c.frozenBin, &c.fbMag })
             v->assign(bins, 0.f);
     }
+    fadeStep = static_cast<float>(1.0 / std::max(1.0, 0.008 * sr));
+    fadeGain = 1.f;
     order = -1;
+    wantedOrder = 11;
     setOrder(11);
 }
 
@@ -49,6 +52,7 @@ void SpectralDestruction::setOrder(int newOrder) noexcept
 void SpectralDestruction::reset() noexcept
 {
     hopPos = 0;
+    started = false;
     for (auto& c : ch)
     {
         std::fill(c.inFrame.begin(), c.inFrame.end(), 0.f);
@@ -63,7 +67,8 @@ void SpectralDestruction::configure(const ParamSnapshot& p, const ProcessContext
 {
     int o = kMinOrder + clampv(p.i(PID::SpecFftSize), 0, kMaxOrder - kMinOrder);
     if (ctx.ecoMode) o = std::min(o, 10);
-    setOrder(o);
+    wantedOrder = o;
+    if (! started) setOrder(o);          // nothing audible yet: apply immediately
 }
 
 void SpectralDestruction::processFrame(int c, const ParamSnapshot& p) noexcept
@@ -226,14 +231,22 @@ void SpectralDestruction::process(StereoView io, const ParamSnapshot& p, const P
         for (int c = 0; c < 2; ++c)
         {
             ch[c].inFrame[static_cast<size_t>(size - hop + hopPos)] = chans[c][i];
-            chans[c][i] = ch[c].outAccum[static_cast<size_t>(hopPos)];
+            chans[c][i] = ch[c].outAccum[static_cast<size_t>(hopPos)] * fadeGain;
         }
+        started = true;
         if (++hopPos == hop)
         {
             processFrame(0, p);
             processFrame(1, p);
             hopPos = 0;
         }
+        // click-free FFT size change: fade out, switch at silence, fade in
+        if (wantedOrder != order)
+        {
+            fadeGain -= fadeStep;
+            if (fadeGain <= 0.f) { fadeGain = 0.f; setOrder(wantedOrder); }
+        }
+        else if (fadeGain < 1.f) fadeGain = std::min(1.f, fadeGain + fadeStep);
     }
 }
 

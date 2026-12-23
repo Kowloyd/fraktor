@@ -147,7 +147,7 @@ void ParamCombo::rebind(PID p)
 }
 
 // ============================================================================ ChoiceButtons
-ChoiceButtons::ChoiceButtons(UI& u, PID p, const juce::StringArray& labels) : ui(u), param(p)
+ChoiceButtons::ChoiceButtons(UI& u, PID p, const juce::StringArray& labels) : ui(u)
 {
     for (int i = 0; i < labels.size(); ++i)
     {

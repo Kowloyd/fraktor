@@ -18,8 +18,8 @@ void MultibandProcessor::prepare(double sampleRate, int maxBlock)
         bandMix[b].prepare(sr, 0.02);
     }
     fullBuf.allocate(maxBlock);
-    mbRamp.prepare(sr, 0.025);
-    mbRamp.setImmediate(0.f);
+    dipStep = static_cast<float>(1.0 / std::max(1.0, 0.008 * sr));
+    dipGain = 1.f; bandsActive = bandsTarget = switching = false;
     lastF1 = lastF2 = -1.f;
 }
 
@@ -56,10 +56,8 @@ void MultibandProcessor::updateCrossovers(const ParamSnapshot& p) noexcept
 
 int MultibandProcessor::configure(const ParamSnapshot& p, const ProcessContext& ctx) noexcept
 {
-    const bool mbOn = p.b(PID::MbOn);
-    mbRamp.setTarget(mbOn ? 1.f : 0.f);
-    runBands = mbOn || mbRamp.isSmoothing() || mbRamp.getCurrent() > 0.f;
-    runFull  = ! mbOn || mbRamp.isSmoothing() || mbRamp.getCurrent() < 1.f;
+    bandsTarget = p.b(PID::MbOn);
+    switching = bandsTarget != bandsActive;
 
     fullLatency = full.configure(p, ctx, EngineSelect::FullChain);
     bandsLatency = 0;
@@ -71,22 +69,17 @@ int MultibandProcessor::configure(const ParamSnapshot& p, const ProcessContext& 
         bandLatency[static_cast<size_t>(b)] = bands[static_cast<size_t>(b)].configure(p, ctx, sel);
         bandsLatency = std::max(bandsLatency, bandLatency[static_cast<size_t>(b)]);
     }
-    latency = mbOn ? bandsLatency : fullLatency;
+    latency = bandsActive ? bandsLatency : fullLatency;
     return latency;
 }
 
 void MultibandProcessor::process(StereoView io, const ParamSnapshot& p, const ProcessContext& ctx, const ModuleIO& extra) noexcept
 {
     const int n = std::min(io.n, fullBuf.size());
-    if (runFull)
+    if (! bandsActive)
     {
-        fullBuf.copyFrom({ io.l, io.r, n });
-        full.process(fullBuf.view(n), p, ctx, extra, EngineSelect::FullChain);
-    }
-    if (! runBands)
-    {
-        std::copy(fullBuf.left(), fullBuf.left() + n, io.l);
-        std::copy(fullBuf.right(), fullBuf.right() + n, io.r);
+        full.process({ io.l, io.r, n }, p, ctx, extra, EngineSelect::FullChain);
+        applyDip({ io.l, io.r, n });
         return;
     }
 
@@ -154,14 +147,33 @@ void MultibandProcessor::process(StereoView io, const ParamSnapshot& p, const Pr
         }
     }
 
-    // ---- crossfade full-band <-> multiband
-    if (runFull)
-        for (int i = 0; i < n; ++i)
-        {
-            const float r = mbRamp.next();
-            io.l[i] = fullBuf.left()[i] + (io.l[i] - fullBuf.left()[i]) * r;
-            io.r[i] = fullBuf.right()[i] + (io.r[i] - fullBuf.right()[i]) * r;
-        }
+    applyDip({ io.l, io.r, n });
+}
+
+void MultibandProcessor::applyDip(StereoView io) noexcept
+{
+    if (! switching && dipGain >= 1.f) return;
+    bool reachedZero = false;
+    for (int i = 0; i < io.n; ++i)
+    {
+        if (switching) { dipGain -= dipStep; if (dipGain <= 0.f) { dipGain = 0.f; reachedZero = true; } }
+        else dipGain = std::min(1.f, dipGain + dipStep);
+        io.l[i] *= dipGain; io.r[i] *= dipGain;
+    }
+    if (! reachedZero) return;
+
+    // switch path at silence; the path that becomes audible starts from a
+    // clean state (no stale audio from the time it was inactive)
+    bandsActive = bandsTarget;
+    switching = false;
+    if (bandsActive)
+    {
+        for (auto& b : bands) b.reset();
+        for (int c = 0; c < 2; ++c) { xLow[c].reset(); xHigh[c].reset(); apLowAtHigh[c].reset(); }
+        for (auto& a : bandAlign) for (auto& d : a) d.reset();
+        for (auto& a : bandDry) for (auto& d : a) d.reset();
+    }
+    else full.reset();
 }
 
 } // namespace fraktor

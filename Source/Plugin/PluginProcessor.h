@@ -60,9 +60,18 @@ public:
     void moveModule(int moduleIndex, int delta);
     int  positionOfModule(int moduleIndex) const noexcept;
 
+    void applyModuleOrder(const std::array<int, fraktor::kNumModules>& order);
+
     // motion helpers
     void applyMotionPreset(int presetIndex, int channel);
     void randomizeMotionPattern(int channel);
+
+    // undo / redo for step patterns and drawn curves (message thread):
+    // call begin before an edit and end after it; end records one undo step
+    void beginPatternEdit(int channel);
+    void endPatternEdit(int channel, const juce::String& actionName = "Edit motion pattern", bool newTransaction = true);
+    void beginAllPatternEdits() { for (int c = 0; c < fraktor::kNumMotionChannels; ++c) beginPatternEdit(c); }
+    void endAllPatternEdits()   { for (int c = 0; c < fraktor::kNumMotionChannels; ++c) endPatternEdit(c, {}, false); }
 
     // randomizer with parameter locks
     void randomize();
@@ -92,6 +101,8 @@ private:
     std::array<std::atomic<int>, fraktor::kNumModules> moduleOrder;
     std::vector<float> monoScratch;
     juce::StringArray locked;
+    std::array<fraktor::PatternSnapshot, fraktor::kNumMotionChannels> editBefore {};
+    std::array<bool, fraktor::kNumMotionChannels> editOpen {};
     juce::ValueTree abStates[2];
     int abSlot = 0;
     bool wasPlaying = false;

@@ -94,7 +94,6 @@ public:
 private:
     void update(float value);
     UI& ui;
-    PID param;
     juce::OwnedArray<juce::TextButton> buttons;
     std::unique_ptr<juce::ParameterAttachment> attachment;
 };

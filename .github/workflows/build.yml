@@ -1,0 +1,94 @@
+# FRAKTOR (c) fiftONE3 — cross-platform build, tests and plugin validation.
+#
+# MANUAL ONLY: this workflow never runs on push or pull request.
+# Start it from GitHub -> Actions -> "FRAKTOR build" -> "Run workflow".
+name: FRAKTOR build
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_pluginval:
+        description: "Validate the VST3 with pluginval (and the AU with auval on macOS)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (universal arm64 + x86_64)
+            os: macos-14
+            generator: Xcode
+            pluginval: pluginval_macOS.zip
+          - name: Windows x64
+            os: windows-2022
+            generator: "Visual Studio 17 2022"
+            pluginval: pluginval_Windows.zip
+          - name: Linux x64
+            os: ubuntu-24.04
+            generator: Ninja
+            pluginval: pluginval_Linux.zip
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libjack-jackd2-dev libfreetype-dev \
+            libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cmake -B build -G "${{ matrix.generator }}" -A x64
+          else
+            cmake -B build -G "${{ matrix.generator }}" -DCMAKE_BUILD_TYPE=Release
+          fi
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: pluginval (VST3)
+        if: inputs.run_pluginval
+        shell: bash
+        run: |
+          curl -L -o pv.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
+          unzip -q pv.zip -d pv
+          VST3="build/FRAKTOR_artefacts/Release/VST3/FRAKTOR.vst3"
+          case "$RUNNER_OS" in
+            macOS)   pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate "$VST3" ;;
+            Windows) pv/pluginval.exe --strictness-level 8 --validate "$VST3" ;;
+            Linux)   xvfb-run -a pv/pluginval --strictness-level 8 --validate "$VST3" ;;
+          esac
+
+      - name: auval (AU, macOS)
+        if: inputs.run_pluginval && runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/FRAKTOR_artefacts/Release/AU/FRAKTOR.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aufx Frkt Ff53
+
+      - name: Upload plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: FRAKTOR-${{ runner.os }}
+          path: |
+            build/FRAKTOR_artefacts/Release/VST3
+            build/FRAKTOR_artefacts/Release/AU
+            build/FRAKTOR_artefacts/Release/Standalone
+          if-no-files-found: warn

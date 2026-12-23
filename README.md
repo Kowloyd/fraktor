@@ -9,13 +9,18 @@ EXPERIMENTAL with ten destruction modules), four routing topologies, a
 three-band multiband processor, the four-channel MOTION Rhythmic Designer,
 a global output section and a factory/user preset system.
 
-> **Status:** source code only. **Nothing has been compiled, built or
-> packaged.** Building is waiting for explicit approval (see *Build* below).
-> The framework-independent DSP core and the tests were checked with
-> `g++ -std=c++17 -fsyntax-only` (front-end parse/type-check, no object files
-> or binaries). The JUCE layer (processor, editor, GUI, preset manager) has
-> not been compiled yet because JUCE is not available in the authoring
-> environment. Read `docs/DEVELOPMENT_LOG.md` before the first build.
+> **Status — v0.2.0 (source).** v0.1.0 was built and host-tested on Linux
+> x64 (VST3 + Standalone, DSP tests 22/22 with GCC and Clang). The v0.2.0
+> completion changes (click-free switching, extended undo, envelope curve,
+> CI) were written **without compiling** — run a build and the tests first.
+> See `CHANGELOG.md` and `docs/DEVELOPMENT_LOG.md`.
+
+### Building in the cloud (manual)
+
+`.github/workflows/build.yml` builds macOS (universal), Windows and Linux,
+runs the unit tests, pluginval and auval, and uploads the plugins. It runs
+**only when started by hand**: GitHub → *Actions* → *FRAKTOR build* →
+*Run workflow*.
 
 ---
 

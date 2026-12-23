@@ -89,6 +89,7 @@ bool PresetManager::loadFactory(int factoryIndex)
 {
     const juce::ScopedValueSetter<bool> svs(suppress, true);
     proc.undoManager.beginNewTransaction("Load preset");
+    proc.beginAllPatternEdits();
     proc.resetAllToDefault();
 
     if (factoryIndex < 0 || factoryIndex >= numFactoryPresets())
@@ -100,6 +101,7 @@ bool PresetManager::loadFactory(int factoryIndex)
             const float t = static_cast<float>(i % 16) / 16.f;
             pat.value[static_cast<size_t>(i)] = 0.5f + 0.4f * std::sin(t * juce::MathConstants<float>::twoPi * 2.f - 1.2f);
         }
+        proc.endAllPatternEdits();
         current = "Init"; currentEntry = -1; dirty = false;
         return true;
     }
@@ -125,6 +127,7 @@ bool PresetManager::loadFactory(int factoryIndex)
         }
         else prm->setValueNotifyingHost(prm->convertTo0to1(val.getFloatValue()));
     }
+    proc.endAllPatternEdits();
     current = fp.name;
     for (int i = 0; i < list.size(); ++i)
         if (list.getReference(i).factory && list.getReference(i).factoryIndex == factoryIndex) currentEntry = i;
@@ -142,9 +145,11 @@ bool PresetManager::load(int entryIndex)
     if (xml == nullptr) return false;
     const juce::ScopedValueSetter<bool> svs(suppress, true);
     proc.undoManager.beginNewTransaction("Load preset");
+    proc.beginAllPatternEdits();
     const float keepScale = proc.guiScale;            // a preset never changes the GUI size
     proc.setStateFromTree(juce::ValueTree::fromXml(*xml));
     proc.guiScale = keepScale;
+    proc.endAllPatternEdits();
     current = e.name; currentEntry = entryIndex; dirty = false;
     return true;
 }

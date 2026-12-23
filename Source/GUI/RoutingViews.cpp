@@ -217,7 +217,7 @@ void CrossoverView::mouseUp(const juce::MouseEvent&)
 
 // ============================================================================ RoutingStrip
 RoutingStrip::RoutingStrip(UI& u)
-    : ui(u), mode(u, PID::RouteMode, { "SERIAL", "PARALLEL", "HYBRID", "CUSTOM" }), diagram(u, true), mbOn(u, PID::MbOn, "MULTIBAND")
+    : mode(u, PID::RouteMode, { "SERIAL", "PARALLEL", "HYBRID", "CUSTOM" }), diagram(u, true), mbOn(u, PID::MbOn, "MULTIBAND")
 {
     addAndMakeVisible(mode);
     addAndMakeVisible(diagram);

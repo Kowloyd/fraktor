@@ -147,13 +147,19 @@ void StepEditor::mouseDown(const juce::MouseEvent& e)
         const auto area = barArea();
         const int n = juce::jlimit(1, kMotionSteps, juce::roundToInt(ui.proc.getParamPlain(motionParam(channel, PID::MotionASteps))));
         const int i = juce::jlimit(0, n - 1, static_cast<int>((e.position.x - area.getX()) / area.getWidth() * n));
+        ui.proc.beginPatternEdit(channel);
         auto& s = ui.proc.core().motion().pattern(channel).skip[static_cast<size_t>(i)];
         s = ! s.load();
+        ui.proc.endPatternEdit(channel, "Toggle step skip");
         ui.proc.presets.markDirty();
         repaint();
         return;
     }
-    if (barArea().contains(e.position)) edit(e.position, true);
+    if (barArea().contains(e.position))
+    {
+        ui.proc.beginPatternEdit(channel);
+        edit(e.position, true);
+    }
 }
 
 void StepEditor::mouseDrag(const juce::MouseEvent& e)
@@ -161,13 +167,26 @@ void StepEditor::mouseDrag(const juce::MouseEvent& e)
     if (! e.mods.isPopupMenu()) edit(e.position, false);
 }
 
+void StepEditor::mouseUp(const juce::MouseEvent&)
+{
+    ui.proc.endPatternEdit(channel, "Edit steps");     // no-op if nothing was started or changed
+}
+
 // ============================================================================ DrawEditor
 DrawEditor::DrawEditor(UI& u) : ui(u)
 {
-    for (auto* b : { &smooth, &fromSteps, &clear }) addAndMakeVisible(b);
-    setTooltip("Draw the custom modulation curve (used by the Custom Curve shape and envelope)");
+    for (auto* b : { &target, &smooth, &fromSteps, &clear }) addAndMakeVisible(b);
+    setTooltip("Draw a custom curve: SHAPE CURVE feeds the Custom Curve shape, ENV CURVE the Custom accel/decel envelope");
+    target.setTooltip("Choose which curve to draw");
+    target.onClick = [this] {
+        envelopeTarget = ! envelopeTarget;
+        target.setButtonText(envelopeTarget ? "ENV CURVE" : "SHAPE CURVE");
+        target.setToggleState(envelopeTarget, juce::dontSendNotification);
+        repaint();
+    };
     smooth.onClick = [this] {
-        auto& c = ui.proc.core().motion().pattern(channel).curve;
+        ui.proc.beginPatternEdit(channel);
+        auto& c = activeCurve();
         float tmp[kCurvePoints];
         for (int i = 0; i < kCurvePoints; ++i)
         {
@@ -176,9 +195,11 @@ DrawEditor::DrawEditor(UI& u) : ui(u)
             tmp[i] = s / static_cast<float>(cnt);
         }
         for (int i = 0; i < kCurvePoints; ++i) c[static_cast<size_t>(i)] = tmp[i];
+        ui.proc.endPatternEdit(channel, "Smooth curve");
         ui.proc.presets.markDirty(); repaint();
     };
     fromSteps.onClick = [this] {
+        ui.proc.beginPatternEdit(channel);
         auto& pat = ui.proc.core().motion().pattern(channel);
         const int n = juce::jlimit(1, kMotionSteps, juce::roundToInt(ui.proc.getParamPlain(motionParam(channel, PID::MotionASteps))));
         for (int i = 0; i < kCurvePoints; ++i)
@@ -186,22 +207,32 @@ DrawEditor::DrawEditor(UI& u) : ui(u)
             const float pos = static_cast<float>(i) / kCurvePoints * n;
             const int a = static_cast<int>(pos) % n, b = (a + 1) % n;
             const float f = pos - std::floor(pos);
-            pat.curve[static_cast<size_t>(i)] = pat.value[static_cast<size_t>(a)] + (pat.value[static_cast<size_t>(b)] - pat.value[static_cast<size_t>(a)]) * f;
+            activeCurve()[static_cast<size_t>(i)] = pat.value[static_cast<size_t>(a)] + (pat.value[static_cast<size_t>(b)] - pat.value[static_cast<size_t>(a)]) * f;
         }
+        ui.proc.endPatternEdit(channel, "Curve from steps");
         ui.proc.presets.markDirty(); repaint();
     };
     clear.onClick = [this] {
-        auto& c = ui.proc.core().motion().pattern(channel).curve;
+        ui.proc.beginPatternEdit(channel);
+        auto& c = activeCurve();
         for (int i = 0; i < kCurvePoints; ++i) c[static_cast<size_t>(i)] = static_cast<float>(i) / (kCurvePoints - 1);
+        ui.proc.endPatternEdit(channel, "Reset curve");
         ui.proc.presets.markDirty(); repaint();
     };
 }
 
 juce::Rectangle<float> DrawEditor::area() const { return getLocalBounds().toFloat().withTrimmedTop(24.f); }
 
+std::array<std::atomic<float>, kCurvePoints>& DrawEditor::activeCurve()
+{
+    auto& pat = ui.proc.core().motion().pattern(channel);
+    return envelopeTarget ? pat.envCurve : pat.curve;
+}
+
 void DrawEditor::resized()
 {
     auto r = getLocalBounds().removeFromTop(20);
+    target.setBounds(r.removeFromLeft(110).withX(170));
     clear.setBounds(r.removeFromRight(70));
     fromSteps.setBounds(r.removeFromRight(90));
     smooth.setBounds(r.removeFromRight(70));
@@ -215,7 +246,7 @@ void DrawEditor::paint(juce::Graphics& g)
     g.setColour(edge);
     for (int i = 1; i < 8; ++i) g.drawVerticalLine(juce::roundToInt(a.getX() + a.getWidth() * i / 8.f), a.getY(), a.getBottom());
     g.drawHorizontalLine(juce::roundToInt(a.getCentreY()), a.getX(), a.getRight());
-    const auto& c = ui.proc.core().motion().pattern(channel).curve;
+    const auto& c = activeCurve();
     juce::Path p, fill;
     for (int i = 0; i < kCurvePoints; ++i)
     {
@@ -229,7 +260,7 @@ void DrawEditor::paint(juce::Graphics& g)
     g.setColour(amber.withAlpha(0.15f)); g.fillPath(fill);
     g.setColour(amber); g.strokePath(p, juce::PathStrokeType(1.8f));
     g.setColour(textDim); g.setFont(uiFont(11.f, true));
-    g.drawText("DRAW: CUSTOM CURVE", getLocalBounds().removeFromTop(20), juce::Justification::centredLeft);
+    g.drawText(envelopeTarget ? "DRAW: ENVELOPE CURVE" : "DRAW: SHAPE CURVE", getLocalBounds().removeFromTop(20), juce::Justification::centredLeft);
 }
 
 void DrawEditor::drawAt(juce::Point<float> pt, bool start)
@@ -237,7 +268,7 @@ void DrawEditor::drawAt(juce::Point<float> pt, bool start)
     const auto a = area();
     const int i = juce::jlimit(0, kCurvePoints - 1, juce::roundToInt((pt.x - a.getX()) / a.getWidth() * (kCurvePoints - 1)));
     const float v = juce::jlimit(0.f, 1.f, (a.getBottom() - 3.f - pt.y) / (a.getHeight() - 6.f));
-    auto& c = ui.proc.core().motion().pattern(channel).curve;
+    auto& c = activeCurve();
     if (start || lastIndex < 0) c[static_cast<size_t>(i)] = v;
     else
     {
@@ -254,8 +285,14 @@ void DrawEditor::drawAt(juce::Point<float> pt, bool start)
     repaint();
 }
 
-void DrawEditor::mouseDown(const juce::MouseEvent& e) { if (area().contains(e.position)) drawAt(e.position, true); }
+void DrawEditor::mouseDown(const juce::MouseEvent& e)
+{
+    if (! area().contains(e.position)) return;
+    ui.proc.beginPatternEdit(channel);
+    drawAt(e.position, true);
+}
 void DrawEditor::mouseDrag(const juce::MouseEvent& e) { drawAt(e.position, false); }
+void DrawEditor::mouseUp(const juce::MouseEvent&)     { ui.proc.endPatternEdit(channel, "Draw curve"); lastIndex = -1; }
 
 // ============================================================================ MotionView
 MotionView::MotionView(UI& u) : ui(u), steps(u), draw(u)
@@ -289,13 +326,20 @@ MotionView::MotionView(UI& u) : ui(u), steps(u), draw(u)
     evolvePage.addAndMakeVisible(resetBtn);
     presetLoad.onClick = [this] {
         ui.proc.undoManager.beginNewTransaction("Motion preset");
+        ui.proc.beginPatternEdit(channel);
         ui.proc.applyMotionPreset(presetBox.getSelectedId() - 1, channel);
+        ui.proc.endPatternEdit(channel, {}, false);          // same undo step as the parameter changes
         ui.proc.presets.markDirty();
     };
-    randomizeBtn.onClick = [this] { ui.proc.randomizeMotionPattern(channel); ui.proc.presets.markDirty(); };
+    randomizeBtn.onClick = [this] {
+        ui.proc.beginPatternEdit(channel);
+        ui.proc.randomizeMotionPattern(channel);
+        ui.proc.endPatternEdit(channel, "Randomize pattern");
+        ui.proc.presets.markDirty();
+    };
     resetBtn.onClick = [this] { ui.proc.core().motion().pattern(channel).resetRequest = true; };
     dice.setTooltip("Randomize the step values (Random Depth / Seed)");
-    dice.onClick = [this] { ui.proc.randomizeMotionPattern(channel); ui.proc.presets.markDirty(); };
+    dice.onClick = [this] { randomizeBtn.triggerClick(); };
     addAndMakeVisible(dice);
 
     for (int s = 0; s < kNumMotionDest; ++s)

@@ -110,8 +110,8 @@ float MotionChannel::envelopeValue(EnvMode m, double t, double R, double H, doub
             const float u = static_cast<float>(std::min(1.0, tt / R)) * (kCurvePoints - 1);
             const int i0 = static_cast<int>(u);
             const int i1 = std::min(i0 + 1, kCurvePoints - 1);
-            const float c = pat ? lerp(pat->curve[static_cast<size_t>(i0)].load(std::memory_order_relaxed),
-                                        pat->curve[static_cast<size_t>(i1)].load(std::memory_order_relaxed), u - static_cast<float>(i0))
+            const float c = pat ? lerp(pat->envCurve[static_cast<size_t>(i0)].load(std::memory_order_relaxed),
+                                        pat->envCurve[static_cast<size_t>(i1)].load(std::memory_order_relaxed), u - static_cast<float>(i0))
                                 : u / (kCurvePoints - 1);
             return lerp(a, b, c);
         }

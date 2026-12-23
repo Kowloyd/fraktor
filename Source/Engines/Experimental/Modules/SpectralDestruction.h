@@ -2,6 +2,8 @@
 // MODULE 5 — SPECTRAL DESTRUCTION
 // STFT phase vocoder: Hann analysis/synthesis windows, 4x overlap-add,
 // FFT 256..4096 (Eco caps at 1024). Latency = FFT size, reported to the host.
+// Changing the FFT size while running is click-free: the output fades to
+// silence (8 ms), the new size is applied, then it fades back in.
 //   Freeze     - captures magnitudes + true bin frequencies, resynthesises
 //   Smear      - temporal magnitude smoothing
 //   Blur       - magnitude smoothing across frequency
@@ -50,6 +52,9 @@ private:
     double sr = 48000.0;
     FFT ffts[kMaxOrder - kMinOrder + 1];
     int order = 11, size = 2048, hop = 512, hopPos = 0;
+    int wantedOrder = 11;
+    bool started = false;               // false until the first processed sample after a reset
+    float fadeGain = 1.f, fadeStep = 1.f / 384.f;
     std::vector<float> window;
     std::vector<std::complex<float>> spectrum;
     std::vector<float> mag, bin, outMag, outBin, phaseIn, prefix;

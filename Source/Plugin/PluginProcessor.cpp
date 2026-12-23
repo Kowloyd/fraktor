@@ -26,6 +26,30 @@ namespace
         juce::StringArray s; s.addTokens(str, ",", {});
         for (int i = 0; i < n; ++i) out[i] = i < s.size() ? s[i].getFloatValue() : def;
     }
+
+    /** Undo step for an edit of one channel's step pattern / curves. */
+    struct PatternEditAction final : juce::UndoableAction
+    {
+        PatternEditAction(FraktorProcessor& p, int c, const PatternSnapshot& b, const PatternSnapshot& a)
+            : proc(p), channel(c), before(b), after(a) {}
+        bool perform() override { after.applyTo(proc.core().motion().pattern(channel)); proc.presets.markDirty(); return true; }
+        bool undo() override    { before.applyTo(proc.core().motion().pattern(channel)); proc.presets.markDirty(); return true; }
+        int getSizeInUnits() override { return static_cast<int>(sizeof(PatternSnapshot) * 2 / 64); }
+        FraktorProcessor& proc;
+        int channel;
+        PatternSnapshot before, after;
+    };
+
+    /** Undo step for a change of the experimental module order. */
+    struct ModuleOrderAction final : juce::UndoableAction
+    {
+        ModuleOrderAction(FraktorProcessor& p, const std::array<int, kNumModules>& b, const std::array<int, kNumModules>& a)
+            : proc(p), before(b), after(a) {}
+        bool perform() override { proc.applyModuleOrder(after); proc.presets.markDirty(); return true; }
+        bool undo() override    { proc.applyModuleOrder(before); proc.presets.markDirty(); return true; }
+        FraktorProcessor& proc;
+        std::array<int, kNumModules> before, after;
+    };
 }
 
 FraktorProcessor::FraktorProcessor()
@@ -46,7 +70,8 @@ FraktorProcessor::FraktorProcessor()
     base.setDefaults();
     presets.attachListeners();
     presets.refresh();
-    presets.loadFactory(-1);   // Init state (motion A routed like the reference layout)
+    presets.loadFactory(-1);   // Init state
+    undoManager.clearUndoHistory();   // a fresh instance starts with nothing to undo
 }
 
 FraktorProcessor::~FraktorProcessor() = default;
@@ -189,14 +214,38 @@ int FraktorProcessor::positionOfModule(int m) const noexcept
 
 void FraktorProcessor::moveModule(int m, int delta)
 {
-    auto o = getModuleOrder();
+    const auto before = getModuleOrder();
+    auto o = before;
     const int pos = positionOfModule(m);
     const int to = pos + delta;
     if (pos < 0 || to < 0 || to >= kNumModules) return;
     std::swap(o[static_cast<size_t>(pos)], o[static_cast<size_t>(to)]);
+    undoManager.beginNewTransaction("Move module");
+    undoManager.perform(new ModuleOrderAction(*this, before, o));   // perform() applies the new order
+}
+
+void FraktorProcessor::applyModuleOrder(const std::array<int, kNumModules>& o)
+{
     // publish element-wise; the engine validates the permutation and keeps the
     // previous order for the (at most one) chunk that could observe a half-written swap
     for (int i = 0; i < kNumModules; ++i) moduleOrder[static_cast<size_t>(i)].store(o[static_cast<size_t>(i)]);
+}
+
+void FraktorProcessor::beginPatternEdit(int channel)
+{
+    if (channel < 0 || channel >= kNumMotionChannels) return;
+    editBefore[static_cast<size_t>(channel)] = PatternSnapshot::capture(dsp.motion().pattern(channel));
+    editOpen[static_cast<size_t>(channel)] = true;
+}
+
+void FraktorProcessor::endPatternEdit(int channel, const juce::String& actionName, bool newTransaction)
+{
+    if (channel < 0 || channel >= kNumMotionChannels || ! editOpen[static_cast<size_t>(channel)]) return;
+    editOpen[static_cast<size_t>(channel)] = false;
+    const auto after = PatternSnapshot::capture(dsp.motion().pattern(channel));
+    if (after == editBefore[static_cast<size_t>(channel)]) return;             // nothing changed
+    if (newTransaction) undoManager.beginNewTransaction(actionName);
+    undoManager.perform(new PatternEditAction(*this, channel, editBefore[static_cast<size_t>(channel)], after));
 }
 
 // ============================================================================ motion
@@ -292,8 +341,8 @@ void FraktorProcessor::writeMotion(juce::ValueTree& tree) const
             v[i] = pat.value[k]; pr[i] = pat.prob[k]; ve[i] = pat.velocity[k]; le[i] = pat.length[k];
             re[i] = static_cast<float>(pat.repeat[k].load()); sk[i] = pat.skip[k] ? 1.f : 0.f; ac[i] = pat.accent[k] ? 1.f : 0.f;
         }
-        float cu[kCurvePoints];
-        for (int i = 0; i < kCurvePoints; ++i) cu[i] = pat.curve[static_cast<size_t>(i)];
+        float cu[kCurvePoints], ec[kCurvePoints];
+        for (int i = 0; i < kCurvePoints; ++i) { cu[i] = pat.curve[static_cast<size_t>(i)]; ec[i] = pat.envCurve[static_cast<size_t>(i)]; }
         const juce::String pre = "c" + juce::String(c) + "_";
         m.setProperty(pre + "value", floatsToString(v, kMotionSteps), nullptr);
         m.setProperty(pre + "prob", floatsToString(pr, kMotionSteps), nullptr);
@@ -303,6 +352,7 @@ void FraktorProcessor::writeMotion(juce::ValueTree& tree) const
         m.setProperty(pre + "skip", floatsToString(sk, kMotionSteps), nullptr);
         m.setProperty(pre + "accent", floatsToString(ac, kMotionSteps), nullptr);
         m.setProperty(pre + "curve", floatsToString(cu, kCurvePoints), nullptr);
+        m.setProperty(pre + "envcurve", floatsToString(ec, kCurvePoints), nullptr);
     }
     tree.appendChild(m, nullptr);
 }
@@ -333,6 +383,14 @@ void FraktorProcessor::readMotion(const juce::ValueTree& tree)
         float cu[kCurvePoints];
         stringToFloats(m.getProperty(pre + "curve"), cu, kCurvePoints, 0.5f);
         for (int i = 0; i < kCurvePoints; ++i) pat.curve[static_cast<size_t>(i)] = juce::jlimit(0.f, 1.f, cu[i]);
+        if (m.hasProperty(pre + "envcurve"))                   // older states (v0.1) have only one curve
+        {
+            float ec[kCurvePoints];
+            stringToFloats(m.getProperty(pre + "envcurve"), ec, kCurvePoints, 0.5f);
+            for (int i = 0; i < kCurvePoints; ++i) pat.envCurve[static_cast<size_t>(i)] = juce::jlimit(0.f, 1.f, ec[i]);
+        }
+        else
+            for (int i = 0; i < kCurvePoints; ++i) pat.envCurve[static_cast<size_t>(i)] = pat.curve[static_cast<size_t>(i)].load();
         pat.resetRequest = true;
     }
 }

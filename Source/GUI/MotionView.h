@@ -23,6 +23,7 @@ public:
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
 private:
     void edit(juce::Point<float> p, bool isDown);
     juce::Rectangle<float> barArea() const;
@@ -42,13 +43,16 @@ public:
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
 private:
     void drawAt(juce::Point<float> p, bool start);
     juce::Rectangle<float> area() const;
+    std::array<std::atomic<float>, kCurvePoints>& activeCurve();
     UI& ui;
     int channel = 0, lastIndex = -1;
     float lastValue = 0.f;
-    juce::TextButton smooth { "SMOOTH" }, fromSteps { "FROM STEPS" }, clear { "RESET" };
+    bool envelopeTarget = false;        // false: Custom Curve shape, true: Custom accel/decel envelope
+    juce::TextButton target { "SHAPE CURVE" }, smooth { "SMOOTH" }, fromSteps { "FROM STEPS" }, clear { "RESET" };
 };
 
 class MotionView : public juce::Component

@@ -6,7 +6,9 @@
 // Each band owns a complete RoutingGraph (independent engine state) and can
 // run the full chain, a single engine, or stay clean. Bands are delay-aligned
 // to the slowest band. A fourth graph processes the full-band signal when
-// multiband is off; toggling multiband crossfades between both paths.
+// multiband is off. Toggling multiband dips the output to silence (8 ms),
+// switches path and fades back in, so two paths with different latency are
+// never mixed (no comb filtering) and nothing clicks.
 #pragma once
 
 #include "../Routing/RoutingGraph.h"
@@ -43,9 +45,10 @@ private:
     DelayLine bandAlign[3][2], bandDry[3][2];
     std::array<int, 3> bandLatency {};
     int fullLatency = 0, bandsLatency = 0, latency = 0;
-    LinearSmoother mbRamp;
     LinearSmoother bandGain[3], bandMix[3];
-    bool runFull = true, runBands = false;
+    void applyDip(StereoView io) noexcept;
+    bool  bandsActive = false, bandsTarget = false, switching = false;
+    float dipGain = 1.f, dipStep = 1.f / 384.f;
 };
 
 } // namespace fraktor

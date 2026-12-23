@@ -8,6 +8,8 @@
 //             mixed into the output.
 // s1..s3 = engine order (route_order). Each node has a branch level.
 // Terminals are latency-aligned before summing (phase-coherent parallel mix).
+// Topology changes (mode / order / links) are click-free: the graph output
+// dips to silence over 8 ms, the new topology is applied, then it fades in.
 // A RoutingGraph can also run a single engine (used by multiband bands).
 #pragma once
 
@@ -32,6 +34,7 @@ struct RouteTopology
     std::array<int, 3> sourceOfSlot {};   // -1 = graph input, else slot index
     std::array<bool, 3> terminal {};
     static RouteTopology resolve(const ParamSnapshot& p) noexcept;
+    bool sameAs(const RouteTopology& o) const noexcept { return engineOfSlot == o.engineOfSlot && sourceOfSlot == o.sourceOfSlot; }
 };
 
 class RoutingGraph
@@ -65,7 +68,10 @@ private:
     DelayLine align[3][2];
     int expLatency = 0, latency = 0;
     std::array<int, 3> pathLatency {};
-    RouteTopology topo;
+    RouteTopology topo;                 // topology currently processed
+    RouteTopology pending;              // requested topology (applied at the dip)
+    bool  switching = false, hasTopology = false;
+    float switchGain = 1.f, switchStep = 1.f / 384.f;
 };
 
 } // namespace fraktor

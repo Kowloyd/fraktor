@@ -48,6 +48,8 @@ void RoutingGraph::prepare(double sampleRate, int maxBlock)
     for (auto& b : nodeOut) b.allocate(maxBlock);
     for (auto& a : align) for (auto& d : a) d.prepare(32768);
     latency = 0;
+    switchStep = static_cast<float>(1.0 / std::max(1.0, 0.008 * sampleRate));   // 8 ms dip
+    switchGain = 1.f; switching = false; hasTopology = false;
 }
 
 void RoutingGraph::reset() noexcept
@@ -73,7 +75,11 @@ int RoutingGraph::configure(const ParamSnapshot& p, const ProcessContext& ctx, E
     tubeNode.configure(osLog2);
     const int el = exp.configure(p, ctx);
     expLatency = p.b(PID::ExpOn) ? el : 0;
-    topo = RouteTopology::resolve(p);
+    const RouteTopology wanted = RouteTopology::resolve(p);
+    if (! hasTopology) { topo = wanted; hasTopology = true; }
+    // a structural change is applied at the bottom of a short output dip
+    switching = ! wanted.sameAs(topo);
+    if (switching) pending = wanted;
 
     switch (sel)
     {
@@ -167,6 +173,24 @@ void RoutingGraph::process(StereoView io, const ParamSnapshot& p, const ProcessC
     }
     const float norm = 1.f / static_cast<float>(std::max(1, terminals));
     for (int i = 0; i < n; ++i) { io.l[i] *= norm; io.r[i] *= norm; }
+
+    // click-free topology switch: fade out -> swap -> fade in (next chunks)
+    if (switching || switchGain < 1.f)
+    {
+        bool reachedZero = false;
+        for (int i = 0; i < n; ++i)
+        {
+            if (switching) { switchGain -= switchStep; if (switchGain <= 0.f) { switchGain = 0.f; reachedZero = true; } }
+            else switchGain = std::min(1.f, switchGain + switchStep);
+            io.l[i] *= switchGain; io.r[i] *= switchGain;
+        }
+        if (reachedZero)
+        {
+            topo = pending;              // latency is recomputed by the next configure()
+            switching = false;
+            for (auto& a : align) for (auto& d : a) d.reset();
+        }
+    }
 }
 
 } // namespace fraktor

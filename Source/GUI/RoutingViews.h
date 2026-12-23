@@ -44,7 +44,6 @@ public:
     void resized() override;
     std::function<void(int band)> onOpenDetail;     // band -1 = routing page
 private:
-    UI& ui;
     ChoiceButtons mode;
     RoutingDiagram diagram;
     ParamButton mbOn;

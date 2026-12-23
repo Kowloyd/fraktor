@@ -102,37 +102,47 @@ See README "Project layout". 98 files, ≈ 10 400 lines of C++.
 * Not verifiable from Linux: AU wrapper compile, Xcode generator, auval,
   code signing / notarization, Logic Pro.
 
+## Session 5 — completion pass, v0.2.0 (no compile, no build — by request)
+
+* Click-free routing topology changes, multiband toggle (dip instead of
+  crossfade, removes the comb effect) and spectral FFT size changes.
+* Undo / redo for patterns, curves, randomize, motion presets, module order;
+  preset loads restore patterns on undo; empty history on a new instance.
+* Separate envelope curve per motion channel (state stays backwards compatible).
+* Removed unused fields flagged by Clang; version 0.2.0.
+* Manual-only CI workflow for macOS / Windows / Linux (build, tests,
+  pluginval, auval). Not run.
+* New tests in `tests/TestSwitching.cpp` (5 cases). Not run.
+* **None of this session's code has been compiled.** The first build (local or
+  CI) is the verification step; expect possible small compile fixes.
+
 ## Known limitations / open issues (honest list)
 
-1. **Built and host-tested on Linux only.** macOS/Windows builds, pluginval and DAW tests are pending.
+1. **v0.2.0 changes are not compiled.** v0.1.0 was built and host-tested on
+   Linux only; macOS / Windows builds, pluginval and DAW tests are pending
+   (the manual CI workflow covers build, tests, pluginval and auval).
 2. **Presets not auditioned.** Values are designed from the DSP, not by ear.
-3. Changing **routing mode / engine order** is a structural switch without a
-   crossfade → can click while audio plays.
-4. Toggling **multiband** crossfades over 25 ms, but the two paths can have
-   different latency → short comb effect during the fade.
-5. Changing the **spectral FFT size** resets that module (short gap) and
-   changes the reported latency. Turning Spectral on/off or changing the
-   oversampling factor also changes latency (host re-compensation; some hosts
-   only apply it after transport stop).
-6. Oversampler latency is fractional; it is rounded for alignment (< 0.5
+3. Structural switches (routing, multiband, FFT size) are click-free by a
+   short 8 ms dip — audible as a tiny gap if changed on every beat.
+4. Turning Spectral on/off, changing its FFT size or the oversampling factor
+   changes the reported latency (host re-compensation; some hosts apply it
+   only after transport stop).
+5. Oversampler latency is fractional; it is rounded for alignment (< 0.5
    sample residual in dry/wet at very high frequencies).
-7. Step edits, drawn curves and module order are **not in the undo history**
-   (parameter changes, preset loads and randomize are).
-8. The drawn curve is shared by the *Custom Curve* shape and the *Custom*
-   acceleration envelope of the same channel.
-9. Cross-engine feedback uses the previous 64-sample chunk (one chunk delay).
-10. The experimental chain runs at base rate except the Wave module (own
-    oversampling). Digital aliasing is intentional; Dynamic/Stereo/Chaos
-    drive shaping can alias at extreme settings.
-11. Mono tracks are processed as dual mono through the stereo core and summed.
-12. Four complete routing graphs are allocated (full band + 3 bands):
-    roughly 20 MB at 48 kHz, about 80 MB at 192 kHz.
-13. Tube/transformer models are physically inspired, real-time
+6. Cross-engine feedback uses the previous 64-sample chunk (one chunk delay).
+7. The experimental chain runs at base rate except the Wave module (own
+   oversampling). Digital aliasing is intentional; Dynamic/Stereo/Chaos
+   drive shaping can alias at extreme settings.
+8. Mono tracks are processed as dual mono through the stereo core and summed.
+9. Four complete routing graphs are allocated (full band + 3 bands):
+   roughly 20 MB at 48 kHz, about 80 MB at 192 kHz.
+10. Tube/transformer models are physically inspired, real-time
     approximations, not component-level circuit simulations (the Classic
     diode clipper is an actual ODE solve).
-14. AAX is configured as an optional target but needs the AAX SDK, a PACE
+11. AAX is configured as an optional target but needs the AAX SDK, a PACE
     licence and signing; it has not been attempted.
-15. Accent amount is fixed (+25 %), ratchet repeats max 4.
+12. Distribution on macOS needs Developer ID signing + notarization (not set up).
+13. Accent amount is fixed (+25 %), ratchet repeats max 4.
 
 ## Next phase (after approval)
 

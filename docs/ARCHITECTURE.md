@@ -103,6 +103,9 @@ slots, each with an engine and a source:
 * An engine that is switched off passes its input through a delay equal to
   its oversampling latency, so switching engines never changes the plugin
   latency (only oversampling factor and the spectral FFT size do).
+* Topology changes are click-free: the graph output dips to silence over
+  8 ms, the new topology (and its latency) is applied at silence, then it
+  fades back in.
 
 ## 5. Multiband
 
@@ -110,8 +113,9 @@ LR4 (4th-order Linkwitz-Riley) at f1 and f2; the low band gets an LR4 allpass
 at f2 so the three bands sum flat and phase-matched (unit-tested at ±0.1 dB).
 Each band owns a complete `RoutingGraph` and selects *Full Chain*, a single
 engine or *Clean*; band ON (mute), SOLO, BYPASS, drive, mix, output. Bands are
-delay-aligned to the slowest band. Toggling multiband crossfades (25 ms)
-between the full-band graph and the band graphs.
+delay-aligned to the slowest band. Toggling multiband dips the output to
+silence (8 ms), switches between the full-band graph and the band graphs and
+fades back in — the two paths are never mixed, so there is no comb filtering.
 
 ## 6. Parameter management
 
@@ -127,9 +131,9 @@ between the full-band graph and the band graphs.
 * Non-automatable state (step patterns, drawn curves, module order,
   randomizer locks, preset name, GUI scale) is stored as children/properties
   of the APVTS ValueTree in `getStateInformation`.
-* Undo/redo: APVTS `UndoManager` (parameter changes, preset loads,
-  randomize). Step edits and module order are currently not undoable (see
-  the development log).
+* Undo/redo: one `UndoManager` for everything — parameter changes (APVTS),
+  preset loads (including the step patterns), randomize, step / curve edits
+  (`PatternSnapshot` undo actions) and experimental module order.
 
 ## 7. Real-time safety
 
